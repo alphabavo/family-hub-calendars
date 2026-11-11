@@ -130,8 +130,8 @@ class FilterTests(unittest.TestCase):
                 "Early dismissal 12:30",
                 "Staff meeting",
                 "MSIP Team Meeting (time adjusted this afternoon due to early dismissal)",
-                "Winter Break",
                 "5th Grade Field Trip to the Zoo",
+                "Winter Break",
             ],
         )
 
@@ -183,6 +183,51 @@ END:VCALENDAR
         once, _, _ = filter_calendar(SAMPLE, "PV District (filtered)", PATTERNS)
         twice, _, _ = filter_calendar(once, "PV District (filtered)", PATTERNS)
         self.assertEqual(once, twice)
+
+    def test_download_order_and_dtstamp_do_not_change_output(self):
+        def build(order: list[str], stamp: str) -> bytes:
+            body = "\n".join(order)
+            text = f"""BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//test//EN
+X-WR-CALNAME:Original
+BEGIN:VTIMEZONE
+TZID:America/Phoenix
+END:VTIMEZONE
+{body}
+END:VCALENDAR
+"""
+            return text.replace("\n", "\r\n").encode().replace(b"__STAMP__", stamp.encode())
+
+        fall = """BEGIN:VEVENT
+UID:fall
+DTSTART;VALUE=DATE:20261012
+SUMMARY:Fall Break
+DTSTAMP:__STAMP__
+LAST-MODIFIED:20200101T000000Z
+END:VEVENT"""
+        school = """BEGIN:VEVENT
+UID:closed
+DTSTART;VALUE=DATE:20260907
+SUMMARY:No School
+DTSTAMP:__STAMP__
+LAST-MODIFIED:20200202T030405Z
+END:VEVENT"""
+        first, _, _ = filter_calendar(
+            build([school, fall], "20261111T010000Z"),
+            "PV District (filtered)",
+            PATTERNS,
+        )
+        second, _, _ = filter_calendar(
+            build([fall, school], "20261111T020000Z"),
+            "PV District (filtered)",
+            PATTERNS,
+        )
+        self.assertEqual(first, second)
+        kept = events(first)
+        self.assertEqual([str(event.get("SUMMARY")) for event in kept], ["No School", "Fall Break"])
+        self.assertEqual(kept[0]["DTSTAMP"].to_ical(), b"20200202T030405Z")
+        self.assertEqual(kept[1]["DTSTAMP"].to_ical(), b"20200101T000000Z")
 
 
 if __name__ == "__main__":

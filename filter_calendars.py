@@ -7,6 +7,9 @@ series stay intact: RRULE, EXDATE, RDATE, and RECURRENCE-ID overrides are
 copied with the event. An override is kept when its own summary matches, or
 when the master event (same UID, no RECURRENCE-ID) matches.
 
+Output is stable across downloads: events are sorted, and DTSTAMP is taken
+from LAST-MODIFIED because Google sets DTSTAMP to the feed generation time.
+
 If a download fails, the previous output file is left untouched and the
 process exits non-zero after the remaining calendars are filtered.
 """
@@ -15,12 +18,14 @@ from __future__ import annotations
 
 import logging
 import sys
+from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 import yaml
 from icalendar import Calendar
+from icalendar.prop import vDDDTypes
 
 LOG = logging.getLogger("filter_calendars")
 ROOT = Path(__file__).resolve().parent
@@ -68,6 +73,36 @@ def component_uid(component, index: int) -> str:
     return str(value)
 
 
+def event_sort_key(event) -> tuple:
+    """Chronological, deterministic order. Google's feed shuffles events."""
+    dtstart = event.get("DTSTART")
+    value = dtstart.dt if dtstart is not None else None
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            value = value.astimezone(timezone.utc).replace(tzinfo=None)
+        start = (value.date().isoformat(), 1, value.time().isoformat())
+    elif isinstance(value, date):
+        start = (value.isoformat(), 0, "")
+    else:
+        start = ("", 0, "")
+    uid = str(event.get("UID") or "")
+    recurrence = event.get("RECURRENCE-ID")
+    recurrence_key = recurrence.to_ical().decode() if recurrence is not None else ""
+    return (*start, uid, recurrence_key)
+
+
+def stabilize_dtstamp(event) -> None:
+    """Replace Google's per-download DTSTAMP with LAST-MODIFIED.
+
+    The public feed stamps every event with the time the ICS was generated,
+    so an unchanged calendar would otherwise differ on every run.
+    """
+    source = event.get("LAST-MODIFIED") or event.get("CREATED")
+    if source is None or not hasattr(source, "dt"):
+        return
+    event["DTSTAMP"] = vDDDTypes(source.dt)
+
+
 def select_events(events: list, patterns: list[str]) -> list:
     """Keep matching events, plus overrides of a matching master event."""
     matching_masters: set[str] = set()
@@ -106,14 +141,15 @@ def filter_calendar(raw: bytes, display_name: str, patterns: list[str]) -> tuple
 
     events = [component for component in source.subcomponents if component.name == "VEVENT"]
     kept = select_events(events, patterns)
-    kept_ids = {id(component) for component in kept}
+    for event in kept:
+        stabilize_dtstamp(event)
+    kept.sort(key=event_sort_key)
 
     for component in source.subcomponents:
-        if component.name == "VEVENT":
-            if id(component) in kept_ids:
-                output.add_component(component)
-        else:
+        if component.name != "VEVENT":
             output.add_component(component)
+    for event in kept:
+        output.add_component(event)
 
     content = output.to_ical()
     if not content.startswith(b"BEGIN:VCALENDAR"):
