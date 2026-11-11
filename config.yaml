@@ -1,0 +1,31 @@
+# Case-insensitive substrings of SUMMARY. An event is kept when its title
+# contains any of these. Phrases are specific on purpose: bare "break",
+# "holiday", "trip", "work day", and "teacher day" would keep the wrong events.
+keep_patterns:
+  - field trip
+  - early release
+  - early dismissal
+  - recess
+  - fall break
+  - winter break
+  - spring break
+  - no school
+  - cimi
+  - campway
+  - sunsplash
+  - kindergarten half day
+  - half day
+
+calendars:
+  - id: mercury-mine
+    x_wr_calname: Mercury Mine (filtered)
+    output: docs/mercury-mine.ics
+    url: https://calendar.google.com/calendar/ical/pvlearners.net_5mf0btfeb9pion7gkq0lldvnag%40group.calendar.google.com/public/basic.ics
+  - id: shadow-mountain
+    x_wr_calname: Shadow Mountain (filtered)
+    output: docs/shadow-mountain.ics
+    url: https://calendar.google.com/calendar/ical/pvlearners.net_gs8kuj9ssj4v9l7ce0dotipoio%40group.calendar.google.com/public/basic.ics
+  - id: pv-district
+    x_wr_calname: PV District (filtered)
+    output: docs/pv-district.ics
+    url: https://calendar.google.com/calendar/ical/pvlearners.net_aqf1qdvbag83110f3k5o7u91vg%40group.calendar.google.com/public/basic.ics
